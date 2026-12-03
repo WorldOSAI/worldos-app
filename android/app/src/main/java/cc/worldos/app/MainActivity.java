@@ -6,10 +6,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 
+import androidx.annotation.RequiresApi;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -23,12 +26,18 @@ public class MainActivity extends BridgeActivity {
     /** Fail-safe: the skeleton never outlives this, whatever the network does. */
     private static final long LAUNCH_SKELETON_TIMEOUT_MS = 8_000;
     private static final long LAUNCH_SKELETON_FADE_MS = 150;
+    /** A second renderer loss this soon after a recovery is a loop: close instead of crashing. */
+    private static final long RENDERER_RECOVERY_WINDOW_MS = 15_000;
+    private static final String STATE_RENDERER_GONE_URL = "worldos.rendererGoneUrl";
+    /** Static so it survives the recreate() it guards. */
+    private static long lastRendererRecoveryAt = -RENDERER_RECOVERY_WINDOW_MS;
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final Runnable launchSkeletonTimeout = () -> hideLaunchSkeleton(LAUNCH_SKELETON_FADE_MS);
     private View launchSkeleton;
     private ObjectAnimator launchSkeletonPulse;
     private StartupNavigationClient startupNavigationClient;
+    private String rendererGoneUrl;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -41,6 +50,14 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() == null) return;
         startupNavigationClient = new StartupNavigationClient(getBridge());
         getBridge().setWebViewClient(startupNavigationClient);
+        getBridge().getWebView().setWebChromeClient(new SafePermissionChromeClient(getBridge()));
+        getBridge().addWebViewListener(new WebViewListener() {
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // Only delivered on API 26+, where RenderProcessGoneDetail exists.
+                return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && recoverFromRendererGone(view, detail);
+            }
+        });
 
         // Android 15+ enforces edge-to-edge for apps targeting API 35 or later.
         // Apply the insets to the WebView's container, not the WebView: the
@@ -71,7 +88,57 @@ public class MainActivity extends BridgeActivity {
             ViewCompat.requestApplyInsets(webViewContainer);
         }
 
-        if (coldLaunch) showLaunchSkeleton();
+        String restoreUrl = coldLaunch ? null : savedInstanceState.getString(STATE_RENDERER_GONE_URL);
+        if (restoreUrl != null && new StartupRetryPolicy(getBridge().getServerUrl(), 0).isServiceUrl(restoreUrl)) {
+            // Reopen the page the lost renderer was showing (deep link, play session, …).
+            getBridge().getWebView().loadUrl(restoreUrl);
+        } else {
+            restoreUrl = null;
+        }
+
+        if (coldLaunch || restoreUrl != null) showLaunchSkeleton();
+    }
+
+    @Override
+    public void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (rendererGoneUrl != null) outState.putString(STATE_RENDERER_GONE_URL, rendererGoneUrl);
+    }
+
+    /**
+     * WebView's renderer process died (OOM kill while backgrounded, or a GPU/driver crash). Unless
+     * every WebView reports it handled, WebView aborts the whole app — the top crash in Play vitals
+     * ("Render process's crash wasn't handled by all associated webviews", SIGTRAP in
+     * libwebviewchromium). The dead WebView can never be reused: remove and destroy it, then rebuild
+     * the activity, which reopens the same page. Verified on an API 36 emulator via CDP Page.crash.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    private boolean recoverFromRendererGone(WebView view, RenderProcessGoneDetail detail) {
+        if (getBridge() == null || view != getBridge().getWebView()) return false;
+        String url = view.getUrl();
+        // Every WebView in the app shares one renderer, so a WebView that is not destroyed gets
+        // bound to the next renderer and is told again when that one dies. Destroy it now.
+        if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
+        view.destroy();
+        // A previous instance already being torn down: cleaning up its WebView is all there is.
+        if (isFinishing() || isDestroyed() || rendererGoneUrl != null) return true;
+        Logger.warn("WebView renderer gone (crashed=" + detail.didCrash()
+            + ", priority=" + detail.rendererPriorityAtExit() + ")");
+
+        long now = SystemClock.elapsedRealtime();
+        boolean looping = now - lastRendererRecoveryAt < RENDERER_RECOVERY_WINDOW_MS;
+        lastRendererRecoveryAt = now;
+        if (looping) {
+            Logger.warn("WebView renderer lost again right after a recovery; closing the activity");
+            finish();
+            return true;
+        }
+        Logger.warn("Rebuilding the WebView after renderer loss");
+        rendererGoneUrl = url == null ? "" : url;
+        mainHandler.post(() -> {
+            if (!isFinishing() && !isDestroyed()) recreate();
+        });
+        return true;
     }
 
     @Override
