@@ -1,0 +1,6 @@
+/* Localized permission prompts. Keys mirror Info.plist (English is the fallback there). */
+"CFBundleDisplayName" = "WorldOS";
+"NSUserTrackingUsageDescription" = "Con tu permiso, usamos identificadores para vincular tu actividad con datos de apps y sitios web de otras empresas y así medir nuestra publicidad.";
+"NSCameraUsageDescription" = "WorldOS usa la cámara para tomar las fotos que elijas subir, como tu foto de perfil.";
+"NSPhotoLibraryAddUsageDescription" = "WorldOS guarda en tu fototeca los videos e imágenes que elijas descargar, como un timelapse del mapa.";
+"NSLocationWhenInUseUsageDescription" = "WorldOS puede usar tu ubicación aproximada para mostrarte publicidad más relevante.";
