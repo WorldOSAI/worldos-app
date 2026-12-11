@@ -438,8 +438,70 @@ class MediaSavePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
+/// Lets a page free the iPhone to turn with the phone (WorldSims lib/native/screenRotation.ts,
+/// called while a game is open); every other page keeps the App in portrait.
+@objc(ScreenRotationPlugin)
+class ScreenRotationPlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "ScreenRotationPlugin"
+    let jsName = "ScreenRotation"
+    let pluginMethods: [CAPPluginMethod] = [
+        CAPPluginMethod(name: "setRotatable", returnType: CAPPluginReturnPromise)
+    ]
+
+    @objc func setRotatable(_ call: CAPPluginCall) {
+        let rotatable = call.getBool("rotatable") ?? false
+        DispatchQueue.main.async { [weak self] in
+            (self?.bridge?.viewController as? WorldOSBridgeViewController)?.setRotatable(rotatable)
+            call.resolve()
+        }
+    }
+}
+
 class WorldOSBridgeViewController: CAPBridgeViewController {
     private let trackingAuthorization = TrackingAuthorizationPlugin()
+    /// Info.plist lists the landscape orientations so a game can use them; the App itself is
+    /// portrait on iPhone until ScreenRotation frees it. iPad keeps every orientation.
+    private var rotatable = false
+
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        if traitCollection.userInterfaceIdiom == .pad { return .all }
+        return rotatable ? .allButUpsideDown : .portrait
+    }
+
+    private var pendingTurn: DispatchWorkItem?
+
+    func setRotatable(_ value: Bool) {
+        rotatable = value
+        // a page can free and hold within one tick (React remounts); turn once, to where it settled
+        pendingTurn?.cancel()
+        let turn = DispatchWorkItem { [weak self] in self?.turnToAllowedOrientation() }
+        pendingTurn = turn
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: turn)
+    }
+
+    private func turnToAllowedOrientation() {
+        guard traitCollection.userInterfaceIdiom != .pad else { return }
+        // freed while the phone is already sideways: UIKit waits for the next tilt, so turn now
+        // (the device's landscapeLeft is the interface's landscapeRight)
+        var target: UIInterfaceOrientationMask = .portrait
+        if rotatable {
+            switch UIDevice.current.orientation {
+            case .landscapeLeft: target = .landscapeRight
+            case .landscapeRight: target = .landscapeLeft
+            default: target = .allButUpsideDown
+            }
+        }
+        if #available(iOS 16.0, *) {
+            setNeedsUpdateOfSupportedInterfaceOrientations()
+            if target != .allButUpsideDown {
+                view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: target)) { _ in }
+            }
+        } else {
+            // iOS 15 turns to the device's own orientation once asked; only the way back is forced
+            if !rotatable { UIDevice.current.setValue(UIDeviceOrientation.portrait.rawValue, forKey: "orientation") }
+            UIViewController.attemptRotationToDeviceOrientation()
+        }
+    }
     // navigationDelegate is weak: keep the filter alive for the WebView's lifetime
     private var navigationFilter: CancelledNavigationFilter?
 
@@ -465,6 +527,8 @@ class WorldOSBridgeViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(trackingAuthorization)
         bridge?.registerPluginInstance(MediaSavePlugin())
         bridge?.registerPluginInstance(AppleAdsAttributionPlugin())
+        bridge?.registerPluginInstance(ScreenRotationPlugin())
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
         webView?.allowsBackForwardNavigationGestures = false
         if let webView, let handler = webView.navigationDelegate as? (NSObject & WKNavigationDelegate) {
             let filter = CancelledNavigationFilter(forwardingTo: handler)
