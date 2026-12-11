@@ -460,18 +460,14 @@ class ScreenRotationPlugin: CAPPlugin, CAPBridgedPlugin {
 class WorldOSBridgeViewController: CAPBridgeViewController {
     private let trackingAuthorization = TrackingAuthorizationPlugin()
     /// Info.plist lists the landscape orientations so a game can use them; the App itself is
-    /// portrait on iPhone until ScreenRotation frees it. iPad keeps every orientation.
-    private var rotatable = false
-
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
-        if traitCollection.userInterfaceIdiom == .pad { return .all }
-        return rotatable ? .allButUpsideDown : .portrait
-    }
+    /// portrait on iPhone until ScreenRotation frees it. AppDelegate's window mask reads this, so
+    /// it also holds what the App presents (ads, sign-in, pickers). iPad keeps every orientation.
+    private(set) static var rotatable = false
 
     private var pendingTurn: DispatchWorkItem?
 
     func setRotatable(_ value: Bool) {
-        rotatable = value
+        Self.rotatable = value
         // a page can free and hold within one tick (React remounts); turn once, to where it settled
         pendingTurn?.cancel()
         let turn = DispatchWorkItem { [weak self] in self?.turnToAllowedOrientation() }
@@ -484,7 +480,7 @@ class WorldOSBridgeViewController: CAPBridgeViewController {
         // freed while the phone is already sideways: UIKit waits for the next tilt, so turn now
         // (the device's landscapeLeft is the interface's landscapeRight)
         var target: UIInterfaceOrientationMask = .portrait
-        if rotatable {
+        if Self.rotatable {
             switch UIDevice.current.orientation {
             case .landscapeLeft: target = .landscapeRight
             case .landscapeRight: target = .landscapeLeft
@@ -498,7 +494,7 @@ class WorldOSBridgeViewController: CAPBridgeViewController {
             }
         } else {
             // iOS 15 turns to the device's own orientation once asked; only the way back is forced
-            if !rotatable { UIDevice.current.setValue(UIDeviceOrientation.portrait.rawValue, forKey: "orientation") }
+            if !Self.rotatable { UIDevice.current.setValue(UIDeviceOrientation.portrait.rawValue, forKey: "orientation") }
             UIViewController.attemptRotationToDeviceOrientation()
         }
     }
