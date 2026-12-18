@@ -1,5 +1,5 @@
 {
-  "originHash" : "7b73d560c5087598291b9c171fc5a20d939ae94c8e570bbf8319f4fa00bb6087",
+  "originHash" : "1f4e7fe1952e9058723b787d0fd49a0b1df3e16a3478ed1a79fc23d504c78c50",
   "pins" : [
     {
       "identity" : "alamofire",
@@ -44,6 +44,14 @@
       "state" : {
         "revision" : "4f71d0b979f2f957326f04353eca7604ee937e1e",
         "version" : "8.5.0"
+      }
+    },
+    {
+      "identity" : "googleads-mobile-ios-mediation-unity",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/googleads/googleads-mobile-ios-mediation-unity.git",
+      "state" : {
+        "revision" : "188967a5c062987496cd276b83dc25e84f87d9a6"
       }
     },
     {
@@ -143,6 +151,15 @@
       "state" : {
         "revision" : "13b248eaa73b7826f0efb1bcf455e251d65ecb1b",
         "version" : "3.1.0"
+      }
+    },
+    {
+      "identity" : "unity-ads-swift-package",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Unity-Technologies/Unity-Ads-Swift-Package.git",
+      "state" : {
+        "revision" : "09bdf0e27186667f381196f57ceece714c8917a2",
+        "version" : "4.21.0"
       }
     }
   ],
