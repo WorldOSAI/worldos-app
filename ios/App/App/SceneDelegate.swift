@@ -501,6 +501,22 @@ class WorldOSBridgeViewController: CAPBridgeViewController {
     // navigationDelegate is weak: keep the filter alive for the WebView's lifetime
     private var navigationFilter: CancelledNavigationFilter?
 
+    /// iOS draws the WebView under the status bar from the first frame (the Web page pads
+    /// itself with env(safe-area-inset-top) and used to switch this on after hydration).
+    /// Starting below the bar pushed the launch splash down a status bar's height, then
+    /// the Web call pulled the whole page up again: a visible logo jump and page shift on
+    /// every cold start. Android keeps the shared config (`overlaysWebView: false`), and the
+    /// StatusBar plugin re-applies this value on every viewDidAppear, e.g. after an ad.
+    override func instanceDescriptor() -> InstanceDescriptor {
+        let descriptor = super.instanceDescriptor()
+        var plugins = descriptor.pluginConfigurations as? [String: Any] ?? [:]
+        var statusBar = plugins["StatusBar"] as? [String: Any] ?? [:]
+        statusBar["overlaysWebView"] = true
+        plugins["StatusBar"] = statusBar
+        descriptor.pluginConfigurations = plugins
+        return descriptor
+    }
+
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
         // The fallback pages must retry the configured remote service, not
