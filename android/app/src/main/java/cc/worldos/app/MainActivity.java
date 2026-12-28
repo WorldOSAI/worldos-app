@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppReviewContextPlugin.class);
         registerPlugin(DeviceIdentityPlugin.class);
+        registerPlugin(PushEnvironmentPlugin.class);
         registerPlugin(MediaSavePlugin.class);
         boolean coldLaunch = savedInstanceState == null;
         if (coldLaunch) disableLaunchSplashHold();
